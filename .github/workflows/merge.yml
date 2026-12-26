@@ -1,0 +1,42 @@
+# ドライブにある提出を YouTube へ送る（アプリから repository_dispatch で起動される）。
+#  ・copy：1本をそのまま YouTube へ（ffmpeg は使わない）
+#  ・merge：複数本を1本にして YouTube へ（「ドライブにも残す」設定のときはドライブへも）
+#  ・archive：ドライブへの保存だけのやり直し（同じ設定のときだけ）
+# 公開リポジトリで使う前提：
+#  ・動くきっかけは、アプリからの合図（repository_dispatch）と、書き込み権限のある人の手動実行だけ。
+#    pull_request などでは動かないので、他人のフォークやプルリクエストから Secrets は使えない。
+#  ・ログ・ジョブ名に出るのは提出番号だけ。チーム名・ファイル名・ドライブのID・メールアドレスは出さない。
+#  ・動画は成果物（artifact）として残さない。作業用のファイルはジョブの終わりに消える。
+name: merge
+run-name: 提出 ${{ github.event.client_payload.submission_id || inputs.submission_id }}
+on:
+  repository_dispatch:
+    types: [merge]
+  workflow_dispatch:
+    inputs:
+      submission_id:
+        description: 提出番号（手動で再実行するとき）
+        required: true
+permissions:
+  contents: read
+concurrency:
+  group: job-${{ github.event.client_payload.submission_id || inputs.submission_id }}
+  cancel-in-progress: false
+jobs:
+  merge:
+    if: ${{ github.event_name != 'repository_dispatch' || github.event.client_payload.submission_id != '' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: ffmpeg を入れる（つなぐときだけ）
+        if: ${{ github.event.client_payload.mode != 'copy' }}
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: YouTube へ送る
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          RUNNER_SECRET: ${{ secrets.RUNNER_SECRET }}
+          SUBMISSION_ID: ${{ github.event.client_payload.submission_id || inputs.submission_id }}
+        run: node merge.mjs
