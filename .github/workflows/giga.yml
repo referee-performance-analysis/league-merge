@@ -1,0 +1,40 @@
+# 作業用ドライブに届いた提出を、ギガファイル便にも送る（アプリから repository_dispatch で起動される）。
+# YouTube へ上げる merge.yml とは別のジョブなので、こちらが失敗しても YouTube への処理には影響しない。
+#  ・アプリからの合図（event_type: giga）で、提出1件を送る
+#  ・手動実行で提出番号を空にすると、試しのファイルで動作確認だけ行う（送る・パスワード・確かめる・消す）
+# 公開リポジトリで使う前提：
+#  ・動くきっかけは、アプリからの合図と、書き込み権限のある人の手動実行だけ（pull_request では動かない）
+#  ・ログに出すのは提出番号と進み具合だけ。リンク・パスワード・削除キー・チーム名・ファイル名は出さない
+name: giga
+run-name: ギガファイル便 ${{ github.event.client_payload.submission_id || inputs.submission_id || '動作確認' }}
+on:
+  repository_dispatch:
+    types: [giga]
+  workflow_dispatch:
+    inputs:
+      submission_id:
+        description: 提出番号（空のままなら、試しのファイルで動作確認だけ）
+        required: false
+        default: ''
+permissions:
+  contents: read
+concurrency:
+  group: giga-${{ github.event.client_payload.submission_id || inputs.submission_id || github.run_id }}
+  cancel-in-progress: false
+jobs:
+  giga:
+    runs-on: ubuntu-latest
+    timeout-minutes: 350
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: ffmpeg を入れる（つなぐときだけ）
+        if: ${{ github.event.client_payload.mode == 'merge' || inputs.submission_id != '' }}
+        run: sudo apt-get update -qq && sudo apt-get install -y -qq ffmpeg > /dev/null
+      - name: ギガファイル便へ送る
+        env:
+          APP_URL: ${{ secrets.APP_URL }}
+          RUNNER_SECRET: ${{ secrets.RUNNER_SECRET }}
+          SUBMISSION_ID: ${{ github.event.client_payload.submission_id || inputs.submission_id }}
+        run: node giga.mjs
